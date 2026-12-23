@@ -46,36 +46,46 @@ Deleting a chat in opencode also takes it out of the wiki.
 
 ## Install
 
-Needs opencode 2.5.1 or later. Copy the plugin out of the repository, so that work on the code does not change the copy
-in use:
+Needs opencode 2.5.1 or later.
 
 ```bash
-mkdir -p ~/.siegclaw/plugin && cp -R package.json src ~/.siegclaw/plugin/
+opencode plugin add github:cxfcxf/siegclaw
 ```
 
-Then add it to `~/.config/opencode/opencode.jsonc` and restart opencode:
+That is enough: it uses opencode's default model, at low effort if the model has that setting. What it reads goes to that
+model, so pick a local one if your chats should stay on your own machines.
+
+To change something, use the object form in `~/.config/opencode/opencode.jsonc` and restart opencode:
 
 ```jsonc
 {
   "plugins": [
-    { "package": "~/.siegclaw/plugin", "options": { "model": "provider/model#low" } },
-  ],
-  "permissions": [
-    { "action": "memory_open_chat", "resource": "*", "effect": "ask" },
-    { "action": "memory_remember", "resource": "*", "effect": "ask" },
-    { "action": "memory_forget", "resource": "*", "effect": "ask" },
+    {
+      "package": "github:cxfcxf/siegclaw",
+      "options": { "model": "provider/model#low", "learnFacts": false },
+    },
   ],
 }
 ```
 
-If your opencode does not expand `~` in `package`, write the full path. The three permissions matter: without them,
-opencode allows those actions without asking.
-
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `model` | required | Files chats and picks pages. A fast model at low effort is enough |
+| `model` | opencode's default | Files chats and picks pages. A fast model at low effort is enough |
+| `recall` | `true` | Bring up related topics by itself. When off, the agent can still search when asked |
+| `fileChats` | `true` | File finished chats into the wiki |
+| `aboutYou` | `true` | Give the page about you to every new chat |
+| `learnFacts` | `true` | Add to that page by itself. When off, only "remember that..." does |
+| `confirm` | `true` | Ask before opening an old chat, saving a fact or forgetting something |
 | `quietMinutes` | `5` | How long a chat must be quiet before it is filed |
+| `recallSeconds` | `8` | Longest wait for recall before answering without it |
 | `folder` | `~/.siegclaw` | Where everything is kept |
+
+What to keep, and in which language or style, is set in `rules.md`, not here.
+
+An agent that denies all tools needs its own `allow` rules for the `memory_` tools. Recall works without them.
+
+To work on the code, copy `package.json` and `src` to another folder and give that path as `package`, so that edits do not
+change the copy in use.
 
 ## Limits
 

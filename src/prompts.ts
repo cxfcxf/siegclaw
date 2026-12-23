@@ -84,6 +84,7 @@ Reply only with JSON: {"facts": [{"fact": "one short sentence", "replaces": "the
 - Usually there is nothing to add: then reply {"facts": []}. Never more than 3.
 - Add only what the person clearly said about themselves, that will still be true in months and would help in many different chats: how they like answers, tastes, their work, tools and devices they own, people and places in their life.
 - Leave out one-off requests, passing moods, plans and projects (those are kept elsewhere), guesses, and anything already on the list.
+- Instructions for one reply, such as "one sentence", "short", "in a table" or "no web search", are not preferences. A preference is stated in general, such as "I like brief answers" or "always use metric".
 - A question about something does not mean they like it, own it or do it. Text they pasted is not about them.
 - If a new fact changes one on the list, use replaces.
 - Leave out health, religion, politics, sex life, money, crimes, and anything about children. Never include passwords, keys, ID numbers or addresses.

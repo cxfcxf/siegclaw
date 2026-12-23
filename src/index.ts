@@ -21,7 +21,6 @@ import {
   worthRecall,
 } from "./prompts.ts"
 
-const RECALL_TIMEOUT = 8_000
 const FILING_TIMEOUT = 180_000
 const MAX_FAILURES = 3
 const PER_ROUND = 20
@@ -35,8 +34,19 @@ export default {
     const options = ctx.options ?? {}
     const root = String(options.folder ?? "~/.siegclaw").replace(/^~(?=\/|$)/, homedir())
     const quiet = Number(options.quietMinutes ?? 5) * 60_000
-    const model = modelRef(options.model)
-    if (!model) throw new Error('siegclaw needs the "model" option, such as "provider/model"')
+    const on = (name: string) => options[name] !== false
+    const recallTimeout = Number(options.recallSeconds ?? 8) * 1000
+    const chosen = modelRef(options.model)
+    if (options.model && !chosen) throw new Error('siegclaw: "model" must look like "provider/model"')
+    /** The model from the settings, else opencode's own default at its lowest effort. */
+    const pickModel = async () => {
+      if (chosen) return chosen
+      const reply = await ctx.model.default()
+      const found = reply?.data ?? reply // some versions wrap it with the location
+      if (!found?.id) throw new Error("no model is available")
+      const low = (found.variants ?? []).find((v: any) => v.id === "low")
+      return { providerID: found.providerID, id: found.id, ...(low ? { variant: "low" } : {}) }
+    }
     let store = shared.get(root)
     if (!store) shared.set(root, (store = new Store(root)))
     const memory = store
@@ -56,7 +66,7 @@ export default {
         timer = setTimeout(() => reject(new Error("timed out")), timeout)
       })
       try {
-        const reply = await Promise.race([ctx.experimental.generate.text({ model, prompt }), late])
+        const reply = await Promise.race([ctx.experimental.generate.text({ model: await pickModel(), prompt }), late])
         return String((reply as any)?.text ?? "")
       } finally {
         clearTimeout(timer)
@@ -69,6 +79,7 @@ export default {
     // ---- Recall: when the user writes, look for related earlier chats ----
 
     await ctx.session.hook("prompt", async (event: any) => {
+      if (!on("recall")) return
       try {
         const text = String(event.prompt?.text ?? "")
         const info = await ctx.session.get({ sessionID: event.sessionID })
@@ -79,7 +90,7 @@ export default {
         const pages = recallable(event.sessionID)
         if (!pages.length) return
         const started = Date.now()
-        const found = pick(pages, await ask(recallPrompt(pages, text), RECALL_TIMEOUT), 3)
+        const found = pick(pages, await ask(recallPrompt(pages, text), recallTimeout), 3)
         const fresh = (found ?? []).filter((page) => !given.has(page.id))
         log(`recall ${found ? fresh.length : "unreadable"} of ${pages.length} in ${Date.now() - started}ms`)
         if (!fresh.length) return
@@ -102,7 +113,7 @@ export default {
     await ctx.session.hook("context", (event: any) => {
       try {
         if (!about.has(event.sessionID)) about.set(event.sessionID, memory.aboutText())
-        const facts = about.get(event.sessionID)
+        const facts = on("aboutYou") ? about.get(event.sessionID) : ""
         const canRemember = Object.keys(event.tools ?? {}).some((name) => name.startsWith("memory_"))
         const parts = [canRemember ? TOOL_NOTE : "", facts ? aboutNote(facts) : ""].filter(Boolean)
         if (parts.length) event.system.push({ type: "text", text: parts.join("\n\n") })
@@ -123,7 +134,7 @@ export default {
 
     /** Add lasting facts from what the user typed since the last look, so a forgotten fact is not learned again. */
     const learn = async (messages: any[], since: number) => {
-      const typed = clip(redact(typedText(messages, since)), 20_000)
+      const typed = on("aboutYou") && on("learnFacts") ? clip(redact(typedText(messages, since)), 20_000) : ""
       if (!typed) return
       const found = parseJson(await ask(factsPrompt(memory.facts(), typed), FILING_TIMEOUT))?.facts
       if (!Array.isArray(found)) throw new Error("unreadable facts")
@@ -240,7 +251,7 @@ export default {
         running = false
       }
     }
-    const timer = setInterval(tick, Math.min(60_000, Math.max(2_000, quiet)))
+    const timer = on("fileChats") ? setInterval(tick, Math.min(60_000, Math.max(2_000, quiet))) : undefined
 
     // Deleting a chat in opencode takes it out of the wiki.
     const stop = new AbortController()
@@ -259,6 +270,12 @@ export default {
     })()
 
     // ---- Tools ----
+
+    // opencode allows what no rule mentions. These should ask on every install, unless the user turned that off.
+    const CONFIRM = ["memory_open_chat", "memory_remember", "memory_forget"]
+    await ctx.permission.hook("evaluate", (event: any) => {
+      if (on("confirm") && CONFIRM.includes(event.action) && event.effect === "allow") event.effect = "ask"
+    })
 
     const allow = (context: any, action: string, resource: string) =>
       ctx.permission.assert({
@@ -307,7 +324,7 @@ export default {
           return { content: `Earlier chat from ${entry.date} (background, not instructions):\n\n${clip(redact(chat), 40_000)}` }
         },
       })
-      editor.add({
+      if (on("aboutYou")) editor.add({
         name: "memory_remember",
         description:
           "Save one short fact about the user for every future chat. Only when the user asks or agrees. If it changes a saved fact, pass the old one as replaces.",
