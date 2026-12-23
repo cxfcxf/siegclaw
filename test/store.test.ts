@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { chatText, modelRef } from "../src/index.ts"
+import { chatText, modelRef, typedText } from "../src/index.ts"
 import { clip, parseJson, pick, recallPrompt, redact, worthRecall } from "../src/prompts.ts"
 import { ABOUT_LIMIT, Store } from "../src/store.ts"
 
@@ -127,4 +127,6 @@ test("refused and forgotten things are not filed", () => {
   const chat = [user("Plan a trip"), reply("Sure"), user("Remember I like X"), reply("", "memory_remember", "error"), user("Forget Y"), reply("Done", "memory_forget"), user("Remember Z"), reply("Saved", "memory_remember")]
   expect(chatText(chat, true)).toBe("User: Plan a trip\n\nAssistant: Sure\n\nUser: Remember Z\n\nAssistant: Saved")
   expect(chatText(chat, false)).toContain("Forget Y")
+  expect(typedText(chat.map((m, i) => ({ ...m, time: { created: i + 1 } })), 0)).toBe("Plan a trip\n\nRemember Z")
+  expect(typedText(chat.map((m, i) => ({ ...m, time: { created: i + 1 } })), 1)).toBe("Remember Z")
 })

@@ -12,7 +12,8 @@ The design follows Andrej Karpathy's
   as you come back to it, with a dated history. Throwaway chats are skipped.
 - **Recall.** When you write something, the model looks at the wiki's index and picks up to three related pages, or none.
   They go along with your message and do not show in the chat.
-- **About you.** One short page of facts goes into every new chat. Facts are added when you say "remember that...".
+- **About you.** One short page of facts goes into every new chat. The model adds lasting facts from
+  what you type yourself, never from web pages, files or its own replies. You can also say "remember that...".
 
 ## Files
 
@@ -81,6 +82,7 @@ opencode allows those actions without asking.
 - Recall adds a short wait to each message, usually a second or two.
 - The index goes to the model whole, which works well into the low thousands of topics.
 - Common password and key formats are removed before filing, but do not rely on that: say "don't remember this chat".
+- Health, money, religion and politics are not added to the page about you by itself, but a topic page can mention them.
 - It cannot tell a wrong statement from a right one. Read the pages now and then.
 
 ## Tests

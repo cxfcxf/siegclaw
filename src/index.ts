@@ -8,6 +8,7 @@ import {
   TOOL_NOTE,
   aboutNote,
   clip,
+  factsPrompt,
   filingPrompt,
   pagePrompt,
   parseJson,
@@ -120,9 +121,26 @@ export default {
 
     // ---- Filing: when a chat has been quiet for a while, it goes into the wiki ----
 
-    const file = async (info: any, at: number) => {
+    /** Add lasting facts from what the user typed since the last look, so a forgotten fact is not learned again. */
+    const learn = async (messages: any[], since: number) => {
+      const typed = clip(redact(typedText(messages, since)), 20_000)
+      if (!typed) return
+      const found = parseJson(await ask(factsPrompt(memory.facts(), typed), FILING_TIMEOUT))?.facts
+      if (!Array.isArray(found)) throw new Error("unreadable facts")
+      let added = 0
+      for (const item of found.slice(0, 3)) {
+        const fact = typeof item?.fact === "string" ? item.fact.trim().slice(0, 200) : ""
+        if (!fact || redact(fact) !== fact) continue
+        if (memory.remember(fact, typeof item.replaces === "string" && item.replaces.trim() ? item.replaces : undefined).ok) added++
+      }
+      if (added) memory.log("update", "About you")
+      if (found.length) log(`learned ${added} of ${found.length} facts`)
+    }
+
+    const file = async (info: any, at: number, since: number) => {
       const chat = info.id as string
-      const transcript = clip(redact(await readChat(ctx, chat, true)), 60_000)
+      const messages: any[] = await ctx.session.context({ sessionID: chat })
+      const transcript = clip(redact(chatText(messages, true)), 60_000)
       if (!transcript) return memory.setSeen(chat, { at, saved: false })
       const date = day(info.time.created)
       const rules = memory.rulesText()
@@ -174,6 +192,7 @@ export default {
       }
       if (written.length) memory.writeIndex()
       memory.setSeen(chat, { at, saved: written.length > 0 })
+      await learn(messages, since).catch((error) => log(`learning failed: ${message(error)}`))
       log(`filed a chat on ${written.length} pages`)
     }
 
@@ -198,7 +217,7 @@ export default {
             if (before && before.at >= at && !(before.failures && before.failures < MAX_FAILURES)) continue
             done++
             try {
-              await file(info, at)
+              await file(info, at, before?.failures ? 0 : (before?.at ?? 0))
             } catch (error) {
               const failures = before?.at === at ? (before.failures ?? 0) + 1 : 1
               memory.setSeen(info.id, { at, saved: before?.saved ?? false, failures })
@@ -363,29 +382,46 @@ function byWords(pages: Page[], query: string) {
   return pages.map((p) => [score(p), p] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, 8).map(([, p]) => p)
 }
 
-async function readChat(ctx: any, sessionID: string, filing = false) {
-  return chatText(await ctx.session.context({ sessionID }), filing)
+async function readChat(ctx: any, sessionID: string) {
+  return chatText(await ctx.session.context({ sessionID }), false)
 }
 
-/**
- * What was said, without tool calls, file contents or hidden notes. For filing, a turn in which the user refused to have
- * something remembered, or asked to forget something, is left out, or the wiki would keep it after all.
- */
-export function chatText(messages: any[], filing: boolean) {
-  const turns: { lines: string[]; private: boolean }[] = [{ lines: [], private: false }]
+interface Turn {
+  user: string
+  at: number
+  replies: string[]
+  /** The user refused to have something remembered here, or asked to forget something. */
+  private: boolean
+}
+
+function turnsOf(messages: any[]) {
+  const turns: Turn[] = [{ user: "", at: 0, replies: [], private: false }]
   for (const m of messages) {
-    if (m.type === "user") turns.push({ lines: [`User: ${m.text}`], private: false })
+    if (m.type === "user") turns.push({ user: m.text, at: m.time?.created ?? 0, replies: [], private: false })
     const turn = turns.at(-1)!
-    if (m.type === "compaction" && m.summary) turn.lines.push(`Summary of the earlier part: ${m.summary}`)
+    if (m.type === "compaction" && m.summary) turn.replies.push(`Summary of the earlier part: ${m.summary}`)
     if (m.type !== "assistant") continue
     const said = m.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n").trim()
-    if (said) turn.lines.push(`Assistant: ${said}`)
+    if (said) turn.replies.push(`Assistant: ${said}`)
     for (const c of m.content) {
       if (c.type !== "tool") continue
       if (c.name === "memory_forget" || (c.name === "memory_remember" && c.state?.status === "error")) turn.private = true
     }
   }
-  return turns.filter((turn) => !(filing && turn.private)).flatMap((turn) => turn.lines).join("\n\n")
+  return turns
+}
+
+/** What was said, without tool calls, file contents or hidden notes. Private turns are left out when filing. */
+export function chatText(messages: any[], filing: boolean) {
+  return turnsOf(messages)
+    .filter((turn) => !(filing && turn.private))
+    .flatMap((turn) => [...(turn.user ? [`User: ${turn.user}`] : []), ...turn.replies])
+    .join("\n\n")
+}
+
+/** Only what the user typed after a point in time, without private turns. */
+export function typedText(messages: any[], since: number) {
+  return turnsOf(messages).filter((turn) => turn.user && turn.at > since && !turn.private).map((turn) => turn.user).join("\n\n")
 }
 
 function message(error: unknown) {
