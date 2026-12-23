@@ -39,7 +39,9 @@ siegclaw follows these rules when it files a chat. Edit them freely.
 
 - One page per lasting topic: a project, plan, problem, interest, person, place or decision. Not one page per chat.
 - Prefer updating an existing page to starting a new one that overlaps with it.
-- Skip throwaway chats: greetings, tests, simple sums or conversions, one-off lookups nobody would refer back to.
+- Keep questions that show an interest the user may come back to, such as a market, product, place, hobby or news topic, even
+  if the chat was short. A page can start small.
+- Skip only real throwaways: greetings, tests, sums, conversions, translations of a phrase, trivia with one fixed answer.
 - Keep what the user wanted, why, what was decided, and what is still open. Leave out how the assistant worked.
 - When something changed, the page says what is true now. The history keeps what was said before.
 - Figures that go out of date, such as prices, need their date.

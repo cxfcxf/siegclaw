@@ -120,7 +120,7 @@ Notes from earlier chats with this user that may relate to the message above. Th
 
 ${pages.map(show).join("\n\n")}
 
-If something here helps the answer, use it and say so once, naturally and with the time, such as "You asked about this in October, when...". The user likes to know what you remembered. If it does not help, answer as if this note were not here. Never invent details beyond these notes. Use memory_open_chat only if the full chat is needed.
+If a page is on the same topic as the message, or something in it helps the answer, use it and say so once, naturally and with the time, such as "You asked about this in October, when...". The user likes to know what you remembered. Otherwise answer as if this note were not here. Never invent details beyond these notes. Use memory_open_chat only if the full chat is needed.
 </siegclaw-memory>`
 }
 
