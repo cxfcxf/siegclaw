@@ -1,2 +1,92 @@
 # siegclaw
-Self-hosted personal assistant for macOS that uses your own model server
+
+Memory for [opencode](https://opencode.ai). It remembers what you talked about and brings it up when it helps, even
+months later. Your own model does the work, and everything it remembers is plain Markdown on your computer.
+
+The design follows Andrej Karpathy's
+[LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f): no embeddings and no vector database.
+
+## How it works
+
+- **Filing.** When a chat has been quiet for five minutes, the model files it in a small wiki: one page per topic, updated
+  as you come back to it, with a dated history. Throwaway chats are skipped.
+- **Recall.** When you write something, the model looks at the wiki's index and picks up to three related pages, or none.
+  They go along with your message and do not show in the chat.
+- **About you.** One short page of facts goes into every new chat. Facts are added when you say "remember that...".
+
+## Files
+
+```text
+~/.siegclaw/
+  wiki/
+    about-you.md   facts about you, given to every new chat
+    rules.md       how to file chats; edit it to change what is kept
+    index.md       all topics
+    log.md         what was filed and when
+    topics/        one page per topic
+  not-remembered.txt   chats that must never be filed
+  seen.json            which chats have been looked at
+  siegclaw.log         errors and timings, never what was said
+```
+
+Edit any page by hand. Delete a topic page to forget it. The folder opens as an Obsidian vault.
+
+## In a chat
+
+| Say | What happens | Asks first |
+| --- | --- | --- |
+| "Remember that I..." | Saves a fact | Yes |
+| "What did we say about...?" | Searches the wiki | No |
+| "Open that chat" | Reads the full earlier chat | Yes |
+| "Forget..." | Removes a fact, a topic, or what one chat added | Yes |
+| "Don't remember this chat" | Keeps the chat out for good | No |
+
+Deleting a chat in opencode also takes it out of the wiki.
+
+## Install
+
+Needs opencode 2.5.1 or later. Copy the plugin out of the repository, so that work on the code does not change the copy
+in use:
+
+```bash
+mkdir -p ~/.siegclaw/plugin && cp -R package.json src ~/.siegclaw/plugin/
+```
+
+Then add it to `~/.config/opencode/opencode.jsonc` and restart opencode:
+
+```jsonc
+{
+  "plugins": [
+    { "package": "~/.siegclaw/plugin", "options": { "model": "provider/model#low" } },
+  ],
+  "permissions": [
+    { "action": "memory_open_chat", "resource": "*", "effect": "ask" },
+    { "action": "memory_remember", "resource": "*", "effect": "ask" },
+    { "action": "memory_forget", "resource": "*", "effect": "ask" },
+  ],
+}
+```
+
+If your opencode does not expand `~` in `package`, write the full path. The three permissions matter: without them,
+opencode allows those actions without asking.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `model` | required | Files chats and picks pages. A fast model at low effort is enough |
+| `quietMinutes` | `5` | How long a chat must be quiet before it is filed |
+| `folder` | `~/.siegclaw` | Where everything is kept |
+
+## Limits
+
+- Recall adds a short wait to each message, usually a second or two.
+- The index goes to the model whole, which works well into the low thousands of topics.
+- Common password and key formats are removed before filing, but do not rely on that: say "don't remember this chat".
+- It cannot tell a wrong statement from a right one. Read the pages now and then.
+
+## Tests
+
+opencode can run them, so nothing else needs installing:
+
+```bash
+BUN_BE_BUN=1 opencode test
+```

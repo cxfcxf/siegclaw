@@ -1,0 +1,8 @@
+{
+  "name": "siegclaw",
+  "version": "0.1.0",
+  "description": "Memory for opencode: remembers past chats and brings up related ones",
+  "type": "module",
+  "private": true,
+  "exports": { ".": "./src/index.ts" }
+}
