@@ -72,6 +72,7 @@ To change something, use the object form in `~/.config/opencode/opencode.jsonc` 
 | --- | --- | --- |
 | `model` | the chat's own | Files chats and picks pages. Leave it out if your server holds one model at a time: a fixed one would be swapped in for every message |
 | `recall` | `true` | Bring up related topics by itself. When off, the agent can still search when asked |
+| `recallOnce` | none | Slow models, like `["provider/model"]`, that look for related topics once per chat instead of on every message |
 | `fileChats` | `true` | File finished chats into the wiki |
 | `aboutYou` | `true` | Give the page about you to every new chat |
 | `learnFacts` | `true` | Add to that page by itself. When off, only "remember that..." does |

@@ -77,6 +77,10 @@ export default {
       }
     }
 
+    /** Slow models that look for earlier chats once per chat, not on every message. */
+    const once: string[] = [options.recallOnce ?? []].flat().map(String)
+    const looked = new Set<string>()
+
     /** Pages that know something from outside this chat. */
     const recallable = (chat: string) => memory.pages().filter((page) => page.history.some((entry) => entry.chat !== chat))
 
@@ -93,6 +97,10 @@ export default {
         if (!worthRecall(text, !earlier.some((m: any) => m.type === "user"))) return
         const pages = recallable(event.sessionID)
         if (!pages.length) return
+        if (info.model && once.includes(`${info.model.providerID}/${info.model.id}`)) {
+          if (given.size || looked.has(event.sessionID)) return
+          looked.add(event.sessionID)
+        }
         const started = Date.now()
         const found = pick(pages, await ask(recallPrompt(pages, text), recallTimeout, info.model), 3)
         const fresh = (found ?? []).filter((page) => !given.has(page.id))
@@ -267,6 +275,7 @@ export default {
           const chat = event.data?.sessionID ?? event.properties?.sessionID
           if (!chat) continue
           about.delete(chat)
+          looked.delete(chat)
           memory.removeChat(chat)
           memory.setSeen(chat, undefined)
         }
