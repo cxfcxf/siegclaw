@@ -103,3 +103,7 @@ opencode can run them, so nothing else needs installing:
 ```bash
 BUN_BE_BUN=1 opencode test
 ```
+
+## License
+
+[MIT](LICENSE)

@@ -4,5 +4,8 @@
   "description": "Memory for opencode: remembers past chats and brings up related ones",
   "type": "module",
   "private": true,
-  "exports": { ".": "./src/index.ts" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "MIT"
 }
