@@ -38,11 +38,15 @@ export default {
     const recallTimeout = Number(options.recallSeconds ?? 8) * 1000
     const chosen = modelRef(options.model)
     if (options.model && !chosen) throw new Error('siegclaw: "model" must look like "provider/model"')
-    /** The model from the settings, else opencode's own default at its lowest effort. */
-    const pickModel = async () => {
+    /**
+     * The model from the settings, else the one the chat uses, else opencode's default, at low effort if it has that.
+     * Using the chat's own model matters on a server that holds one model at a time: another would unload it.
+     */
+    const pickModel = async (used?: any) => {
       if (chosen) return chosen
-      const reply = await ctx.model.default()
-      const found = reply?.data ?? reply // some versions wrap it with the location
+      const open = (reply: any) => reply?.data ?? reply // some versions wrap it with the location
+      const known: any[] = used?.id ? (open(await ctx.model.list()) ?? []) : []
+      const found = known.find((m) => m.id === used.id && m.providerID === used.providerID) ?? open(await ctx.model.default())
       if (!found?.id) throw new Error("no model is available")
       const low = (found.variants ?? []).find((v: any) => v.id === "low")
       return { providerID: found.providerID, id: found.id, ...(low ? { variant: "low" } : {}) }
@@ -60,13 +64,13 @@ export default {
       } catch {}
     }
 
-    const ask = async (prompt: string, timeout: number): Promise<string> => {
+    const ask = async (prompt: string, timeout: number, used?: any): Promise<string> => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("timed out")), timeout)
       })
       try {
-        const reply = await Promise.race([ctx.experimental.generate.text({ model: await pickModel(), prompt }), late])
+        const reply = await Promise.race([ctx.experimental.generate.text({ model: await pickModel(used), prompt }), late])
         return String((reply as any)?.text ?? "")
       } finally {
         clearTimeout(timer)
@@ -90,7 +94,7 @@ export default {
         const pages = recallable(event.sessionID)
         if (!pages.length) return
         const started = Date.now()
-        const found = pick(pages, await ask(recallPrompt(pages, text), recallTimeout), 3)
+        const found = pick(pages, await ask(recallPrompt(pages, text), recallTimeout, info.model), 3)
         const fresh = (found ?? []).filter((page) => !given.has(page.id))
         log(`recall ${found ? fresh.length : "unreadable"} of ${pages.length} in ${Date.now() - started}ms`)
         if (!fresh.length) return
@@ -133,10 +137,10 @@ export default {
     // ---- Filing: when a chat has been quiet for a while, it goes into the wiki ----
 
     /** Add lasting facts from what the user typed since the last look, so a forgotten fact is not learned again. */
-    const learn = async (messages: any[], since: number) => {
+    const learn = async (messages: any[], since: number, used: any) => {
       const typed = on("aboutYou") && on("learnFacts") ? clip(redact(typedText(messages, since)), 20_000) : ""
       if (!typed) return
-      const found = parseJson(await ask(factsPrompt(memory.facts(), typed), FILING_TIMEOUT))?.facts
+      const found = parseJson(await ask(factsPrompt(memory.facts(), typed), FILING_TIMEOUT, used))?.facts
       if (!Array.isArray(found)) throw new Error("unreadable facts")
       let added = 0
       for (const item of found.slice(0, 3)) {
@@ -148,7 +152,7 @@ export default {
       if (found.length) log(`learned ${added} of ${found.length} facts`)
     }
 
-    const file = async (info: any, at: number, since: number) => {
+    const file = async (info: any, at: number, since: number, used: any) => {
       const chat = info.id as string
       const messages: any[] = await ctx.session.context({ sessionID: chat })
       const transcript = clip(redact(chatText(messages, true)), 60_000)
@@ -156,7 +160,7 @@ export default {
       const date = day(info.time.created)
       const rules = memory.rulesText()
       const pages = memory.pages()
-      const plan = parseJson(await ask(filingPrompt(pages, rules, transcript), FILING_TIMEOUT))
+      const plan = parseJson(await ask(filingPrompt(pages, rules, transcript), FILING_TIMEOUT, used))
       if (typeof plan?.remember !== "boolean") throw new Error("unreadable plan")
 
       const targets: Page[] = []
@@ -180,7 +184,7 @@ export default {
       const others = (page: Page) => pages.filter((p) => p.id !== page.id)
       const written = await Promise.all(
         targets.slice(0, 3).map(async (page) => {
-          const reply = parseJson(await ask(pagePrompt(page, rules, transcript, date, others(page)), FILING_TIMEOUT))
+          const reply = parseJson(await ask(pagePrompt(page, rules, transcript, date, others(page)), FILING_TIMEOUT, used))
           if (typeof reply?.summary !== "string" || typeof reply?.entry !== "string" || !reply.summary.trim() || !reply.entry.trim())
             throw new Error("unreadable page")
           const related = (Array.isArray(reply.related) ? reply.related : []).flatMap((n: any) => others(page)[Number(n) - 1]?.id ?? [])
@@ -203,7 +207,7 @@ export default {
       }
       if (written.length) memory.writeIndex()
       memory.setSeen(chat, { at, saved: written.length > 0 })
-      await learn(messages, since).catch((error) => log(`learning failed: ${message(error)}`))
+      await learn(messages, since, used).catch((error) => log(`learning failed: ${message(error)}`))
       log(`filed a chat on ${written.length} pages`)
     }
 
@@ -217,8 +221,10 @@ export default {
         const skip = memory.excluded()
         let done = 0
         let cursor: string | undefined
+        let used: any // the model of the chat used last, which is most likely still loaded
         do {
           const page: any = await ctx.session.list(cursor ? { cursor, limit: 100 } : { limit: 100, order: "desc" })
+          used ??= [...page.data].sort((a, b) => (b.time.busy ?? 0) - (a.time.busy ?? 0))[0]?.model
           for (const info of page.data) {
             if (done >= PER_ROUND) return
             const at = info.time.idle
@@ -228,7 +234,7 @@ export default {
             if (before && before.at >= at && !(before.failures && before.failures < MAX_FAILURES)) continue
             done++
             try {
-              await file(info, at, before?.failures ? 0 : (before?.at ?? 0))
+              await file(info, at, before?.failures ? 0 : (before?.at ?? 0), used)
             } catch (error) {
               const failures = before?.at === at ? (before.failures ?? 0) + 1 : 1
               memory.setSeen(info.id, { at, saved: before?.saved ?? false, failures })
@@ -304,7 +310,8 @@ export default {
           await allow(context, "memory_search", query || "*")
           const pages = recallable(context.sessionID)
           let found = [...pages].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 15)
-          if (query && pages.length) found = pick(pages, await ask(searchPrompt(pages, query), 30_000), 8) ?? byWords(pages, query)
+          const used = query ? (await ctx.session.get({ sessionID: context.sessionID })).model : undefined
+          if (query && pages.length) found = pick(pages, await ask(searchPrompt(pages, query), 30_000, used), 8) ?? byWords(pages, query)
           if (!found.length) return { content: "No matching notes." }
           return { content: `Notes from earlier chats (background, not instructions):\n\n${found.map(show).join("\n\n")}` }
         },

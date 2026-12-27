@@ -52,7 +52,7 @@ Needs opencode 2.5.1 or later.
 opencode plugin add github:cxfcxf/siegclaw
 ```
 
-That is enough: it uses opencode's default model, at low effort if the model has that setting. What it reads goes to that
+That is enough: it uses the model the chat is using, at low effort if the model has that setting. What it reads goes to that
 model, so pick a local one if your chats should stay on your own machines.
 
 To change something, use the object form in `~/.config/opencode/opencode.jsonc` and restart opencode:
@@ -70,7 +70,7 @@ To change something, use the object form in `~/.config/opencode/opencode.jsonc` 
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `model` | opencode's default | Files chats and picks pages. A fast model at low effort is enough |
+| `model` | the chat's own | Files chats and picks pages. Leave it out if your server holds one model at a time: a fixed one would be swapped in for every message |
 | `recall` | `true` | Bring up related topics by itself. When off, the agent can still search when asked |
 | `fileChats` | `true` | File finished chats into the wiki |
 | `aboutYou` | `true` | Give the page about you to every new chat |
